@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "name": "Banjar Dusk Parade",
+  "street": {
+    "halfWidth": 4.4,
+    "length": 640
+  },
+  "events": [
+    {
+      "type": "bump",
+      "at": 42,
+      "strength": 0.24
+    },
+    {
+      "type": "gate",
+      "at": 72
+    },
+    {
+      "type": "crowd",
+      "at": 98,
+      "side": -1,
+      "depth": 2.1
+    },
+    {
+      "type": "cable",
+      "at": 124
+    },
+    {
+      "type": "penjor",
+      "at": 150,
+      "side": 1
+    },
+    {
+      "type": "spin",
+      "at": 178
+    },
+    {
+      "type": "wind",
+      "at": 206,
+      "dir": 1,
+      "strength": 0.7
+    },
+    {
+      "type": "crowd",
+      "at": 226,
+      "side": 1,
+      "depth": 2
+    },
+    {
+      "type": "gate",
+      "at": 248
+    },
+    {
+      "type": "bump",
+      "at": 270,
+      "strength": 0.3
+    },
+    {
+      "type": "cable",
+      "at": 292
+    },
+    {
+      "type": "penjor",
+      "at": 316,
+      "side": -1
+    },
+    {
+      "type": "spin",
+      "at": 342
+    },
+    {
+      "type": "bump",
+      "at": 368,
+      "strength": 0.27
+    },
+    {
+      "type": "bump",
+      "at": 382,
+      "strength": 0.27
+    },
+    {
+      "type": "gate",
+      "at": 406
+    },
+    {
+      "type": "crowd",
+      "at": 430,
+      "side": -1,
+      "depth": 2.3
+    },
+    {
+      "type": "crowd",
+      "at": 430,
+      "side": 1,
+      "depth": 2.3
+    },
+    {
+      "type": "cable",
+      "at": 456
+    },
+    {
+      "type": "penjor",
+      "at": 478,
+      "side": 1
+    },
+    {
+      "type": "spin",
+      "at": 504
+    },
+    {
+      "type": "wind",
+      "at": 530,
+      "dir": -1,
+      "strength": 0.9
+    },
+    {
+      "type": "gate",
+      "at": 554
+    },
+    {
+      "type": "bump",
+      "at": 576,
+      "strength": 0.24
+    },
+    {
+      "type": "finale",
+      "at": 606
+    }
+  ]
+}

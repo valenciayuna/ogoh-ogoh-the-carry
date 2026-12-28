@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>OGOH-OGOH: The Carry</title>
+<meta name="description" content="A casual party-physics parade game: carry a giant ogoh-ogoh effigy through a Balinese street at dusk, counter its sway, duck the cables, and spin at every intersection.">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="top-bar">
+    <div id="cheer-wrap" title="Crowd cheer">
+      <span id="cheer-label">CHEER</span>
+      <div id="cheer-track"><div id="cheer-fill"></div></div>
+      <span id="cheer-num">72</span>
+    </div>
+    <div id="progress-wrap" title="Parade route">
+      <div id="progress-track"><div id="progress-fill"></div><div id="progress-markers"></div></div>
+    </div>
+    <div id="top-buttons">
+      <button id="btn-mute" class="icon-btn" aria-label="Mute">♪</button>
+      <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
+    </div>
+  </div>
+
+  <div id="banner" class="hidden"></div>
+  <div id="sub-banner" class="hidden"></div>
+
+  <!-- sway meter -->
+  <div id="sway-wrap">
+    <div id="sway-label">SWAY</div>
+    <div id="sway-track">
+      <div class="sway-zone danger left"></div>
+      <div class="sway-zone warn left"></div>
+      <div class="sway-zone safe"></div>
+      <div class="sway-zone warn right"></div>
+      <div class="sway-zone danger right"></div>
+      <div id="sway-needle"></div>
+    </div>
+    <div id="sway-hint">drag toward the lean</div>
+  </div>
+
+  <!-- spin timing ring -->
+  <div id="spin-ring" class="hidden">
+    <svg viewBox="0 0 120 120" width="120" height="120">
+      <circle cx="60" cy="60" r="52" class="ring-bg"></circle>
+      <circle cx="60" cy="60" r="52" class="ring-good"></circle>
+      <circle cx="60" cy="60" r="52" class="ring-perfect"></circle>
+      <g id="ring-needle"><line x1="60" y1="60" x2="60" y2="12"></line><circle cx="60" cy="12" r="5"></circle></g>
+      <circle cx="60" cy="60" r="6" class="ring-hub"></circle>
+    </svg>
+    <div id="spin-ring-label">HOLD SPIN<br>when the needle<br>hits the gold</div>
+  </div>
+
+  <!-- touch controls -->
+  <div id="touch-controls">
+    <div class="touch-cluster left">
+      <button id="btn-left" class="touch-btn" aria-label="Shift weight left">◀</button>
+      <button id="btn-duck" class="touch-btn wide" aria-label="Duck / lower platform">DUCK ▼</button>
+    </div>
+    <div class="touch-cluster right">
+      <button id="btn-spin" class="touch-btn spin" aria-label="Hold to spin">SPIN</button>
+      <button id="btn-right" class="touch-btn" aria-label="Shift weight right">▶</button>
+    </div>
+  </div>
+
+  <div id="tutorial" class="hidden">
+    <strong>Carry the ogoh-ogoh!</strong>
+    <span>Drag ◀ ▶ (or A / D) to shift the carriers' weight — steer, and drag <em>toward</em> the lean to catch the sway.</span>
+    <span>Hold <b>S</b> / DUCK under cables. At intersections, hold <b>SPACE</b> / SPIN in the gold window.</span>
+  </div>
+</div>
+
+<!-- Title -->
+<div id="title-screen" class="overlay">
+  <div class="panel">
+    <div class="kicker">A BALINESE PARADE AT DUSK</div>
+    <h1>OGOH-OGOH</h1>
+    <div class="subtitle">— THE CARRY —</div>
+    <p class="blurb">Your team shoulders a giant effigy on a bamboo platform.
+      Shift your weight to steer the narrow street and catch its sway,
+      duck the cables, centre the split gates, and spin at every intersection.
+      Keep the crowd cheering to the final crossroads.</p>
+    <button id="btn-start" class="big-btn">START THE PARADE</button>
+    <div class="controls-grid">
+      <span><b>Drag / A D / ◀ ▶</b> shift weight &amp; steer</span>
+      <span><b>S / ▼ / DUCK</b> lower the platform</span>
+      <span><b>Hold SPACE / SPIN</b> spin at intersections</span>
+      <span><b>P</b> pause · <b>M</b> mute · <b>R</b> restart</span>
+    </div>
+    <p class="note">A joyful, respectful nod to Bali's ogoh-ogoh parade tradition.</p>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="pause-screen" class="overlay hidden">
+  <div class="panel small">
+    <h2>PAUSED</h2>
+    <p>The carriers catch their breath.</p>
+    <button id="btn-resume" class="big-btn">RESUME</button>
+    <button id="btn-restart-pause" class="ghost-btn">Restart parade</button>
+  </div>
+</div>
+
+<!-- End -->
+<div id="end-screen" class="overlay hidden">
+  <div class="panel">
+    <div class="kicker" id="end-kicker">THE FINAL CROSSROADS</div>
+    <h2 id="end-title">PARADE COMPLETE!</h2>
+    <div id="end-rank">S</div>
+    <p id="end-blurb"></p>
+    <div id="end-stats"></div>
+    <button id="btn-restart" class="big-btn">CARRY IT AGAIN</button>
+  </div>
+</div>
+
+<div id="vignette"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
