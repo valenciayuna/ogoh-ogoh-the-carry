@@ -29,12 +29,14 @@
     <div id="progress-wrap" title="Parade route">
       <div id="progress-track"><div id="progress-fill"></div><div id="progress-markers"></div></div>
     </div>
+    <div id="score-wrap" title="Score"><span id="score-label">SCORE</span><b id="score-num">0</b><span id="best-num"></span></div>
     <div id="top-buttons">
       <button id="btn-mute" class="icon-btn" aria-label="Mute">♪</button>
       <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
     </div>
   </div>
 
+  <div id="chant" class="hidden"><div id="chant-word">HEAVE!</div><div id="chant-track"><div id="chant-zone"></div><div id="chant-needle"></div></div><div id="chant-hint">TAP SPIN / SPACE on the gold</div></div>
   <div id="banner" class="hidden"></div>
   <div id="sub-banner" class="hidden"></div>
   <div id="combo" class="hidden"><b id="combo-num">×2</b><span>COMBO</span></div>
@@ -79,8 +81,7 @@
 
   <div id="tutorial" class="hidden">
     <strong>Carry the ogoh-ogoh!</strong>
-    <span>Drag ◀ ▶ (or A / D) to shift the carriers' weight — steer, and drag <em>toward</em> the lean to catch the sway.</span>
-    <span>Hold <b>S</b> / DUCK under cables. At intersections, hold <b>SPACE</b> / SPIN in the gold window.</span>
+    <span>Drag ◀ ▶ to steer — drag <em>toward</em> the lean to catch the sway. <b>DUCK</b> under cables, tap <b>SPIN</b> on the chant beat, hold it to spin at intersections.</span>
   </div>
 </div>
 
@@ -98,9 +99,10 @@
     <div class="controls-grid">
       <span><b>Drag / A D / ◀ ▶</b> shift weight &amp; steer</span>
       <span><b>S / ▼ / DUCK</b> lower the platform</span>
-      <span><b>Hold SPACE / SPIN</b> spin at intersections</span>
+      <span><b>Tap SPACE / SPIN</b> chant beat · <b>hold</b> to spin</span>
       <span><b>P</b> pause · <b>M</b> mute · <b>R</b> restart</span>
     </div>
+    <p class="note" id="title-best"></p>
     <p class="note">A joyful, respectful nod to Bali's ogoh-ogoh parade tradition.</p>
   </div>
 </div>
