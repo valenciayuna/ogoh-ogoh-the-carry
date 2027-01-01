@@ -32,6 +32,7 @@ embedded defaults (see below).
 |---|---|---|
 | Shift weight / steer | `A` `D` or `◀` `▶` | Drag left/right anywhere, or hold ◀ ▶ |
 | Lower platform (duck) | Hold `S` or `▼` | Hold DUCK |
+| Chant beat (HEAVE!) | Tap `Space` on the gold | Tap SPIN on the gold |
 | Spin at intersections | Hold `Space` | Hold SPIN |
 | Pause | `P` or `Esc` | ❚❚ button |
 | Mute | `M` | ♪ button |
@@ -46,6 +47,13 @@ ring sweeps — hold SPIN so the 360° turn completes with the needle in the
 gold window for a cheer bonus and calmer sway. Mistime it and the sway
 gets worse. The finale is a triple spin at the final crossroads.
 
+Between obstacles the leader calls a **chant beat** — tap SPIN as the
+needle crosses the gold for a team heave, cheer and a surge forward.
+Scooters cross the street (stay on the side they came from, behind them),
+and marigold **photo arches** reward passing centred and steady with a
+snapshot bonus. Score is live in the HUD and your best parade is saved
+on the device to chase next run. The parade also quickens as it goes.
+
 Works in phone portrait and landscape (camera and HUD adapt) with real
 multi-touch: drag with one thumb while holding DUCK or SPIN with the other.
 
@@ -59,7 +67,7 @@ js/physics.js         pure sway/lane pendulum physics (Node-testable)
 js/props.js           primitive prop builders (merged geometry) + GLB slots
 js/layout.js          level schema + embedded default + JSON loader
 js/audio.js           synthesized gamelan-flavoured audio (no audio files)
-level-layout.json     the route: gates, cables, penjor, crowd, spins, finale
+level-layout.json     the route: gates, cables, penjor, crowd, chants, scooters, photos, spins, finale
 props-manifest.json   Tripo GLB slot registry (all null = primitives)
 vendor/               Three.js r160 module + GLTFLoader (local, offline)
 tools/qa.mjs          Playwright QA: keyboard + multi-touch, 3 viewports
