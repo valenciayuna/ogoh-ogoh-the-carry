@@ -7,13 +7,26 @@
   },
   "events": [
     {
+      "type": "chant",
+      "at": 20
+    },
+    {
       "type": "bump",
       "at": 42,
       "strength": 0.24
     },
     {
+      "type": "photo",
+      "at": 58
+    },
+    {
       "type": "gate",
       "at": 72
+    },
+    {
+      "type": "scooter",
+      "at": 88,
+      "side": -1
     },
     {
       "type": "crowd",
@@ -26,9 +39,17 @@
       "at": 124
     },
     {
+      "type": "chant",
+      "at": 140
+    },
+    {
       "type": "penjor",
       "at": 150,
       "side": 1
+    },
+    {
+      "type": "photo",
+      "at": 164
     },
     {
       "type": "spin",
@@ -41,6 +62,11 @@
       "strength": 0.7
     },
     {
+      "type": "scooter",
+      "at": 216,
+      "side": 1
+    },
+    {
       "type": "crowd",
       "at": 226,
       "side": 1,
@@ -49,6 +75,10 @@
     {
       "type": "gate",
       "at": 248
+    },
+    {
+      "type": "chant",
+      "at": 262
     },
     {
       "type": "bump",
@@ -65,6 +95,11 @@
       "side": -1
     },
     {
+      "type": "scooter",
+      "at": 330,
+      "side": -1
+    },
+    {
       "type": "spin",
       "at": 342
     },
@@ -77,6 +112,10 @@
       "type": "bump",
       "at": 382,
       "strength": 0.27
+    },
+    {
+      "type": "photo",
+      "at": 396
     },
     {
       "type": "gate",
@@ -95,12 +134,21 @@
       "depth": 2.3
     },
     {
+      "type": "chant",
+      "at": 444
+    },
+    {
       "type": "cable",
       "at": 456
     },
     {
       "type": "penjor",
       "at": 478,
+      "side": 1
+    },
+    {
+      "type": "scooter",
+      "at": 492,
       "side": 1
     },
     {
@@ -114,6 +162,10 @@
       "strength": 0.9
     },
     {
+      "type": "chant",
+      "at": 544
+    },
+    {
       "type": "gate",
       "at": 554
     },
@@ -121,6 +173,10 @@
       "type": "bump",
       "at": 576,
       "strength": 0.24
+    },
+    {
+      "type": "photo",
+      "at": 590
     },
     {
       "type": "finale",
