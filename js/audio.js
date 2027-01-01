@@ -88,6 +88,34 @@ export class ParadeAudio {
     this.drum(t, 0.4);
     this.noise(t, 0.25, 0.12, 300, 'lowpass');
   }
+  // Carrier chant: leader call (rising tone) then team answer (drum+voices).
+  chantCall() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(440, t, 0.35, 0.14, 'triangle', 2);
+    this.tone(587.33, t + 0.16, 0.4, 0.14, 'triangle', 2);
+  }
+  chantHit(perfect) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.drum(t, perfect ? 0.42 : 0.3);
+    this.noise(t, perfect ? 1.1 : 0.7, perfect ? 0.18 : 0.11, 950); // team shout
+    if (perfect) [587.33, 739.99, 880].forEach((f, i) => this.tone(f, t + i * 0.07, 0.7, 0.11));
+  }
+  horn() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const dt of [0, 0.28]) {
+      this.tone(392, t + dt, 0.2, 0.10, 'square', 1.01);
+      this.tone(493.88, t + dt, 0.2, 0.07, 'square', 1.01);
+    }
+  }
+  shutter() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noise(t, 0.05, 0.16, 5200, 'highpass');
+    this.noise(t + 0.09, 0.07, 0.12, 3800, 'highpass');
+  }
   scrape() { if (this.ctx) this.noise(this.ctx.currentTime, 0.3, 0.1, 700); }
   whoosh() { if (this.ctx) this.noise(this.ctx.currentTime, 1.4, 0.07, 500); }
   chime(perfect) {
