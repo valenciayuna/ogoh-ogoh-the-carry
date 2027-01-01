@@ -107,7 +107,7 @@ const G = {
   crowdSurge: 0, crowdGasp: 0, crowdClock: 0, // crowd reaction state
   windTorque: 0, windUntil: -1,
   stats: { stumbles: 0, perfects: 0, goods: 0, cleans: 0, scrapes: 0, chants: 0, photos: 0, scooters: 0 },
-  chant: null, chantHop: 0, prevSpin: false, best: +(localStorage.getItem('ogohBest') || 0), newBest: false,
+  chant: null, chantHop: 0, prevSpin: false, spinTapQueued: false, best: +(localStorage.getItem('ogohBest') || 0), newBest: false,
   combo: 0, bestCombo: 0, slowmo: 0, fovKick: 0, flash: 0, surgeUntil: -1,
   cheerMark: 72, // last cheer milestone band announced
   spin: null, tutorialUntil: 0, bannerUntil: 0, subUntil: 0,
@@ -846,12 +846,12 @@ function judgeChant() {
   c.judged = true;
   const off = Math.abs(c.t - c.target);
   G.chantHop = 1;
-  if (off <= 0.20) {
+  if (off <= 0.28) {
     G.stats.chants++; addCheer(8, 'PERFECT HEAVE!'); comboHit('HEAVE');
     G.crowdSurge = Math.max(G.crowdSurge, 0.85); G.surgeUntil = G.time + 2.4;
     G.sway.omega *= 0.45; petalShower(60); burst(G.sway.x, 6.8, -G.distance, 70, 3.2);
     audio.chantHit(true);
-  } else if (off <= 0.48) {
+  } else if (off <= 0.62) {
     G.stats.chants++; addCheer(4, 'HEAVE!'); comboHit('HEAVE');
     G.crowdSurge = Math.max(G.crowdSurge, 0.5); petalShower(30);
     audio.chantHit(false);
@@ -1113,6 +1113,7 @@ function update(dt) {
   const u = playing ? inputU() : 0;
   const spinEdge = inputSpin() && !G.prevSpin;
   G.prevSpin = inputSpin();
+  if (G.mode !== 'carry') G.spinTapQueued = false;
   G.chantHop = Math.max(0, G.chantHop - dt * 2.2);
   const duck = playing && inputDuck();
   G.duckAmount = clamp(G.duckAmount + (duck ? dt * 3.2 : -dt * 2.6), 0, 1);
@@ -1165,9 +1166,10 @@ function update(dt) {
     if (G.chant) {
       G.chant.t += dt;
       $('chant-needle').style.left = `${clamp(G.chant.t / 2.3 * 100, 0, 100)}%`;
-      if (spinEdge) judgeChant();
+      if (spinEdge || G.spinTapQueued) judgeChant();
       else if (G.chant && G.chant.t > 2.3) { banner('THE CHANT FADES…', 'Tap SPIN on the gold', 1.4); $('chant').classList.add('hidden'); $('btn-spin').classList.remove('ready'); G.chant = null; }
     }
+    G.spinTapQueued = false;
     G.cheer = clamp(G.cheer - dt * 0.20, 0, 100);
   } else if (G.mode === 'spin' && G.spin) {
     G.speed = lerp(G.speed, 0, 1 - Math.exp(-dt * 4));
@@ -1382,6 +1384,7 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   input.keys.add(e.code);
+  if (e.code === 'Space') G.spinTapQueued = true; // latch taps shorter than a frame
   if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   if (e.code === 'KeyM') toggleMute();
   if (e.code === 'Enter') {
@@ -1429,7 +1432,7 @@ function holdButton(id, set) {
 holdButton('btn-left', (v) => input.btnLeft = v);
 holdButton('btn-right', (v) => input.btnRight = v);
 holdButton('btn-duck', (v) => input.btnDuck = v);
-holdButton('btn-spin', (v) => input.btnSpin = v);
+holdButton('btn-spin', (v) => { input.btnSpin = v; if (v) G.spinTapQueued = true; });
 
 function toggleMute() {
   audio.init();
