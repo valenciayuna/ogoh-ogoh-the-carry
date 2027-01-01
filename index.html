@@ -6,6 +6,11 @@
 <title>OGOH-OGOH: The Carry</title>
 <meta name="description" content="A casual party-physics parade game: carry a giant ogoh-ogoh effigy through a Balinese street at dusk, counter its sway, duck the cables, and spin at every intersection.">
 <link rel="stylesheet" href="css/style.css">
+<meta property="og:title" content="OGOH-OGOH: The Carry">
+<meta property="og:description" content="Carry a giant ogoh-ogoh effigy through a Balinese street at dusk. Counter the sway, duck the cables, spin at every intersection!">
+<meta property="og:image" content="assets/pascal/keyart-wide.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" as="image" href="assets/pascal/keyart-wide.jpg">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }
 </script>
@@ -32,6 +37,7 @@
 
   <div id="banner" class="hidden"></div>
   <div id="sub-banner" class="hidden"></div>
+  <div id="combo" class="hidden"><b id="combo-num">×2</b><span>COMBO</span></div>
 
   <!-- sway meter -->
   <div id="sway-wrap">
@@ -122,6 +128,7 @@
 </div>
 
 <div id="vignette"></div>
+<div id="flash"></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
