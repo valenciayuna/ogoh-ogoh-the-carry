@@ -9,9 +9,10 @@ import {
   TEX, MAT, registerSlot, applyPropManifest,
   buildEffigy, buildCarrier, buildPlatform, buildPenjor, buildGate,
   buildCableSpan, buildTorch, buildDrum,
-  buildCompoundWall, buildBale, buildMeru, buildBanjarHall, buildHouse,
+  buildCompoundWall, buildBale, buildMeru, buildBanjarHall, buildHouse, buildStall,
 } from './props.js';
 import { ParadeAudio } from './audio.js';
+import { mergeGeometries } from '../vendor/addons/utils/BufferGeometryUtils.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -27,7 +28,7 @@ const SPEED_MULT = clamp(parseFloat(params.get('fast') || '1') || 1, 1, 12); // 
 // ---------------- renderer / scene ----------------
 const canvas = $('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -102,8 +103,11 @@ const G = {
   sway: createSway(),
   duckAmount: 0, walkPhase: 0, time: 0, runTime: 0,
   stumbleTimer: 0, stumbleCooldown: 0, shake: 0, jolt: 0,
+  crowdSurge: 0, crowdGasp: 0, crowdClock: 0, // crowd reaction state
   windTorque: 0, windUntil: -1,
   stats: { stumbles: 0, perfects: 0, goods: 0, cleans: 0, scrapes: 0 },
+  combo: 0, bestCombo: 0, slowmo: 0, fovKick: 0, flash: 0, surgeUntil: -1,
+  cheerMark: 72, // last cheer milestone band announced
   spin: null, tutorialUntil: 0, bannerUntil: 0, subUntil: 0,
   layout: null, layoutSource: '', propSummary: {},
   events: [],
@@ -126,8 +130,8 @@ scene.add(world);
 const torchFlames = [];   // {pos: Vector3, flame, core, phase}
 const cullables = [];     // {obj, z} distance-culled street dressing
 function addCullable(obj, z) { cullables.push({ obj, z }); world.add(obj); }
-const crowdData = [];     // {x,y,z,phase,scale}
-let crowdBodies, crowdHeads;
+const crowdData = [];     // {x,z,phase,scale,shirt,front,side,yaw,fx,fz,arm}
+let crowdBodies, crowdHeads, crowdArms, crowdUdeng, crowdPhones, crowdOfferings, crowdKids;
 const dummy = new THREE.Object3D();
 const SHIRTS = [0xf3ead8, 0xe4572e, 0xf7c948, 0x4c9a52, 0x3e7cb1, 0xb8312a, 0xe8a2c0, 0x7a2e5e];
 
@@ -169,9 +173,9 @@ function buildWorld(layout) {
   // marigold petals scattered on the street
   {
     const petals = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 0.16),
-      new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 420);
+      new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 850);
     const col = new THREE.Color();
-    for (let i = 0; i < 420; i++) {
+    for (let i = 0; i < 850; i++) {
       dummy.position.set((rand() * 2 - 1) * HW, 0.02, 8 - rand() * (L + 20));
       dummy.rotation.set(-Math.PI / 2, 0, rand() * Math.PI);
       dummy.scale.setScalar(0.7 + rand());
@@ -182,22 +186,100 @@ function buildWorld(layout) {
     world.add(petals);
   }
 
-  // buildings along both sides
+  // ---- street enclosure: no empty sky at street level on either side ----
+  // Layered backdrop the whole route: continuous carved-stone compound
+  // walls (gaps only at cross streets) -> houses/bale/meru/halls behind ->
+  // tree canopies + roof skyline above the wall -> distant meru + mountain
+  // silhouettes. Instanced where repeated so draw calls stay phone-friendly.
+  {
+    const wallSpots = [], pillarSpots = [], treeSpots = [], roofSpots = [];
+    for (let d = -16; d < L + 44; d += 12.5) {
+      for (const side of [-1, 1]) {
+        if (!nearAny(d + 6, spins, 8.5)) {
+          wallSpots.push([side * (HW + 3.7), -d - 6.25]);
+          pillarSpots.push([side * (HW + 3.7), -d]);
+        }
+        treeSpots.push([side * (HW + 5.2 + rand() * 2.4), -d - rand() * 9, 0.85 + rand() * 0.7]);
+        if (rand() < 0.85) roofSpots.push([side * (HW + 6.4 + rand() * 1.6), -d - rand() * 8, 0.9 + rand() * 0.8]);
+      }
+    }
+    const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 3.05, 12.65),
+      MAT.carvedStone(2.2, 0.85), wallSpots.length);
+    const caps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.95, 0.34, 12.75),
+      new THREE.MeshLambertMaterial({ color: 0x4a3626 }), wallSpots.length);
+    wallSpots.forEach(([x, z], i) => {
+      dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
+      dummy.position.set(x, 1.52, z); dummy.updateMatrix();
+      walls.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, 3.2, z); dummy.updateMatrix();
+      caps.setMatrixAt(i, dummy.matrix);
+    });
+    const pillarGeo = mergeGeometries([
+      new THREE.BoxGeometry(0.95, 3.5, 0.95).translate(0, 1.75, 0).toNonIndexed(),
+      new THREE.ConeGeometry(0.85, 0.9, 4).rotateY(Math.PI / 4).translate(0, 3.95, 0).toNonIndexed(),
+    ]);
+    const pillars = new THREE.InstancedMesh(pillarGeo,
+      new THREE.MeshLambertMaterial({ color: 0x5a4a52 }), pillarSpots.length);
+    pillarSpots.forEach(([x, z], i) => {
+      dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
+      dummy.position.set(x, 0, z); dummy.updateMatrix();
+      pillars.setMatrixAt(i, dummy.matrix);
+    });
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.24, 4.6, 5),
+      new THREE.MeshLambertMaterial({ color: 0x3d2c20 }), treeSpots.length);
+    const canopies = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.9, 0),
+      new THREE.MeshLambertMaterial({ color: 0xffffff }), treeSpots.length);
+    const tcol = new THREE.Color();
+    treeSpots.forEach(([x, z, sc], i) => {
+      dummy.rotation.set(0, rand() * 3, 0); dummy.scale.setScalar(sc);
+      dummy.position.set(x, 2.3 * sc, z); dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, (4.6 + 1.1) * sc, z);
+      dummy.scale.set(sc * 1.25, sc * 0.82, sc * 1.25); dummy.updateMatrix();
+      canopies.setMatrixAt(i, dummy.matrix);
+      canopies.setColorAt(i, tcol.setHex(pick([0x2c4a34, 0x35573a, 0x27402e, 0x3f6b3a])));
+    });
+    const roofs = new THREE.InstancedMesh(new THREE.ConeGeometry(3.4, 2.0, 4),
+      new THREE.MeshLambertMaterial({ color: 0xffffff }), roofSpots.length);
+    roofSpots.forEach(([x, z, sc], i) => {
+      dummy.rotation.set(0, Math.PI / 4, 0);
+      dummy.scale.set(sc, sc, sc * 1.5);
+      dummy.position.set(x, 4.35 * sc, z); dummy.updateMatrix();
+      roofs.setMatrixAt(i, dummy.matrix);
+      roofs.setColorAt(i, tcol.setHex(pick([0x6e352c, 0x4a3626, 0x7c4436, 0x3a2c33])));
+    });
+    for (const m of [walls, caps, pillars, trunks, canopies, roofs]) {
+      m.frustumCulled = false; world.add(m);
+    }
+    // distant layer: big meru silhouettes + mountain cones in the fog
+    for (let d = 30; d < L + 80; d += 88) {
+      for (const side of [-1, 1]) {
+        const meru = buildMeru(6 + ((rand() * 3) | 0));
+        meru.scale.setScalar(2.1);
+        meru.position.set(side * (HW + 19 + rand() * 6), 0, -d - rand() * 30);
+        addCullable(meru, meru.position.z);
+        const mount = new THREE.Mesh(new THREE.ConeGeometry(34, 30, 7),
+          new THREE.MeshLambertMaterial({ color: 0x33244a }));
+        mount.position.set(side * (HW + 52), 11, -d - 40);
+        addCullable(mount, mount.position.z);
+      }
+    }
+  }
+
+  // buildings behind the walls along both sides (roofs/facades above wall)
   for (let d = -14; d < L + 40; d += 12.5) {
     for (const side of [-1, 1]) {
-      if (nearAny(d, spins, 12) && rand() < 0.85) continue; // open corners at intersections
+      if (nearAny(d, spins, 10) && rand() < 0.6) continue; // open corners at intersections
       const r = rand();
-      let b, xOff = HW + 3.6;
+      let b, xOff = HW + 6.6;
       if (Math.abs(d - 150) < 7 && side === -1 || Math.abs(d - 468) < 7 && side === 1) {
-        b = buildBanjarHall(); xOff = HW + 5.2;
-      } else if (r < 0.42) { b = buildCompoundWall(12.5); xOff = HW + 2.35; }
-      else if (r < 0.66) { b = buildHouse(); }
-      else if (r < 0.84) { b = buildBale(); }
-      else if (r < 0.93) { b = buildMeru(3 + ((rand() * 4) | 0)); xOff = HW + 5.4; }
-      else { b = buildCompoundWall(12.5); xOff = HW + 2.35; }
+        b = buildBanjarHall(); xOff = HW + 7.4;
+      } else if (r < 0.44) { b = buildHouse(); }
+      else if (r < 0.68) { b = buildBale(); }
+      else if (r < 0.86) { b = buildMeru(3 + ((rand() * 4) | 0)); xOff = HW + 7.2; }
+      else { b = buildHouse(); }
       b.position.set(side * xOff, 0, -d - rand() * 2);
-      if (b.children.length && r >= 0.42) b.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-      if (side < 0 && r < 0.42) b.scale.x = -1; // shrine peeks from behind left walls
+      b.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
       addCullable(b, b.position.z);
     }
   }
@@ -205,8 +287,8 @@ function buildWorld(layout) {
   // decorative penjor + torches + string lights
   const bulbPositions = [];
   const wirePoints = [];
-  for (let d = 6; d < L + 30; d += 17) {
-    const side = ((d / 17) | 0) % 2 ? 1 : -1;
+  for (let d = 6; d < L + 30; d += 11) {
+    const side = ((d / 11) | 0) % 2 ? 1 : -1;
     const anchor = new THREE.Group();
     anchor.position.set(side * (HW + 0.55), 0, -d);
     const prim = buildTorch();
@@ -214,8 +296,8 @@ function buildWorld(layout) {
     addCullable(anchor, -d);
     torchFlames.push({ pos: new THREE.Vector3(side * (HW + 0.55), 2.9, -d), flame: prim.userData.flame, core: prim.userData.core, phase: rand() * 9 });
   }
-  for (let d = 24; d < L + 20; d += 34) {
-    const side = ((d / 34) | 0) % 2 ? -1 : 1;
+  for (let d = 20; d < L + 20; d += 21) {
+    const side = ((d / 21) | 0) % 2 ? -1 : 1;
     if (nearAny(d, gates, 6)) continue;
     const anchor = new THREE.Group();
     anchor.position.set(side * (HW + 0.6), 0, -d);
@@ -223,7 +305,7 @@ function buildWorld(layout) {
     registerSlot('penjor', anchor, buildPenjor(0.95), 7.3);
     addCullable(anchor, -d);
   }
-  for (let d = 16; d < L + 20; d += 23) {
+  for (let d = 13; d < L + 20; d += 14.5) {
     if (nearAny(d, gates, 5)) continue;
     const y = 6.1, sag = 0.85;
     let prev = null;
@@ -248,6 +330,54 @@ function buildWorld(layout) {
       bulbs.setColorAt(i, col.setHex(pick([0xffc46b, 0xff9a3c, 0xffe6a3, 0xf7c948])));
     });
     world.add(bulbs);
+  }
+
+  // umbul-umbul festival flags (from the Pascal key art): tall curved
+  // pennants in red/gold/teal/purple lining the street, instanced.
+  {
+    const flagSpots = [];
+    for (let d = 10; d < L + 24; d += 16) {
+      for (const side of [-1, 1]) {
+        if (nearAny(d, gates, 7) || nearAny(d, spins, 8)) continue;
+        flagSpots.push([side * (HW + 1.15), -d - (side > 0 ? 4 : 0), side]);
+      }
+    }
+    const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.045, 0.06, 7.6, 6),
+      new THREE.MeshLambertMaterial({ color: 0x9a7a3e }), flagSpots.length);
+    const flagGeo = new THREE.PlaneGeometry(0.85, 4.6, 1, 6);
+    { // taper + gentle curve baked into the geometry
+      const p = flagGeo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i), t = (y + 2.3) / 4.6;
+        p.setX(i, p.getX(i) * (1 - t * 0.82) + Math.sin(t * 2.4) * 0.34);
+        p.setZ(i, Math.sin(t * 3.1) * 0.16);
+      }
+      flagGeo.computeVertexNormals();
+    }
+    const flags = new THREE.InstancedMesh(flagGeo,
+      new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), flagSpots.length);
+    const fcol = new THREE.Color();
+    flagSpots.forEach(([x, z, side], i) => {
+      dummy.rotation.set(0, side > 0 ? Math.PI : 0, side * -0.06);
+      dummy.scale.setScalar(1);
+      dummy.position.set(x, 3.8, z); dummy.updateMatrix();
+      poles.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x - side * 0.42, 5.05, z); dummy.updateMatrix();
+      flags.setMatrixAt(i, dummy.matrix);
+      flags.setColorAt(i, fcol.setHex(pick([0xb8312a, 0xf7c948, 0x1f7a6d, 0x7a2e5e, 0xe4572e])));
+    });
+    poles.frustumCulled = flags.frustumCulled = false;
+    world.add(poles, flags);
+  }
+
+  // warung stalls tucked behind the crowd, alternating sides, lamps lit
+  for (let d = 18; d < L + 16; d += 19) {
+    const side = ((d / 19) | 0) % 2 ? 1 : -1;
+    if (nearAny(d, gates, 7) || nearAny(d, spins, 9)) continue;
+    const stall = buildStall(pick([0xb8312a, 0x1f7a6d, 0x7a2e5e, 0xe4572e, 0x3e7cb1]));
+    stall.position.set(side * (HW + 2.75), 0, -d);
+    stall.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    addCullable(stall, -d);
   }
 
   // event props
@@ -307,48 +437,207 @@ function buildWorld(layout) {
         keys.position.set(side * (HW + 2.4), 0, -e.at - 3.6);
         keys.rotation.y = side > 0 ? 0.5 : -0.5;
         addCullable(keys, -e.at);
+        // seated gamelan players behind drum + keys, facing the street
+        for (const [px, pz] of [[HW + 3.5, -e.at + 4.2], [HW + 3.3, -e.at - 3.6]]) {
+          const playerFig = buildCarrier(pick(SHIRTS), side);
+          playerFig.scale.setScalar(0.82);
+          playerFig.position.set(side * px, -0.42, pz);
+          playerFig.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+          addCullable(playerFig, -e.at);
+        }
       }
     }
   }
 
-  // crowd: edge spectators + obstacle clusters (instanced bodies + heads)
-  const addCrowd = (x, z) => crowdData.push({ x, z, phase: rand() * 9, scale: 0.92 + rand() * 0.18, shirt: pick(SHIRTS) });
-  for (let d = 4; d < L + 16; d += 2.45) {
+  // crowd: front row on the sidewalk edge (faces the road, most with arms
+  // raised in a V), a back row, obstacle clusters, and extra arcs of
+  // spectators around each spin intersection. Everyone wears an udeng.
+  // Instanced throughout: bodies + heads + udeng for all, arms front only.
+  const addCrowd = (x, z, front, side, yaw, arms) => {
+    const y = yaw !== undefined ? yaw : -side * Math.PI / 2; // face the road
+    crowdData.push({
+      x, z, front, side, yaw: y, fx: Math.sin(y), fz: Math.cos(y),
+      phase: rand() * 9, scale: 0.92 + rand() * 0.18, shirt: pick(SHIRTS),
+      arms: !!arms, arm: -1, phone: -1, offering: -1, kid: -1,
+      role: front ? (rand() < 0.20 ? 'phone' : rand() < 0.13 ? 'kid' : rand() < 0.15 ? 'offering' : 'wave') : 'wave',
+    });
+  };
+  for (let d = 4; d < L + 16; d += 1.8) {
     for (const side of [-1, 1]) {
-      if (rand() < 0.24) continue;
+      if (rand() < 0.10) continue;
       if (nearAny(d, gates, 3.4)) continue;
-      addCrowd(side * (HW + 1.55 + rand() * 1.5), -d + (rand() - 0.5) * 1.4);
-      if (rand() < 0.4) addCrowd(side * (HW + 3.1 + rand() * 1.2), -d + (rand() - 0.5) * 1.6);
+      // front row at the sidewalk edge: HW+0.95..1.85 (sidewalk is 2.1 m
+      // wide, compound walls at HW+2.35); platform edge peaks ~4.2, so the
+      // innermost spectator at 5.35 can never clip the parade.
+      addCrowd(side * (HW + 0.95 + rand() * 0.9), -d + (rand() - 0.5) * 1.4,
+        true, side, undefined, rand() < 0.9);
+      if (rand() < 0.62) addCrowd(side * (HW + 2.3 + rand() * 0.75),
+        -d + (rand() - 0.5) * 1.3, rand() < 0.5, side, undefined, rand() < 0.55);
+      if (rand() < 0.42) addCrowd(side * (HW + 3.15 + rand() * 0.35),
+        -d + (rand() - 0.5) * 1.8, false, side);
     }
   }
   for (const e of layout.events) {
     if (e.type !== 'crowd') continue;
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 42; i++) {
       const x = e.side * (HW - e.depth + 0.35 + rand() * (e.depth + 1.1));
-      addCrowd(x, -e.at + (rand() - 0.5) * 7.5);
+      addCrowd(x, -e.at + (rand() - 0.5) * 7.5, false, e.side);
     }
   }
-  crowdBodies = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.21, 0.26, 1.02, 7),
+  // spin / finale arcs: spectators ring the intersection corners, facing
+  // the centre. Arc half-angle 0.85 keeps |x| >= ~4.95, clear of the lane.
+  for (const e of layout.events) {
+    if (e.type !== 'spin' && e.type !== 'finale') continue;
+    const per = e.type === 'finale' ? 24 : 16;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < per; i++) {
+        const a = lerp(-0.85, 0.85, per === 1 ? 0.5 : i / (per - 1)) + (rand() - 0.5) * 0.09;
+        const R = 7.9 + rand() * 1.4;
+        const x = side * R * Math.cos(a), z = -e.at + R * Math.sin(a);
+        addCrowd(x, z, true, side, Math.atan2(-x, -e.at - z), true);
+      }
+    }
+  }
+  // raised V arms: two thin boxes merged (24 tris), origin at the feet so
+  // the instance matrix shares the body's bob/lean. Front row only.
+  const armGeo = (() => {
+    const mk = (s) => {
+      const g = new THREE.BoxGeometry(0.10, 0.64, 0.10);
+      g.translate(0, 0.32, 0); g.rotateZ(-s * 0.60); g.translate(s * 0.20, 0.90, 0);
+      return g;
+    };
+    return mergeGeometries([mk(-1), mk(1)]);
+  })();
+  // udeng: hand-built 6-segment open cone (6 tris; ConeGeometry would emit
+  // 12 with degenerate halves and blow the triangle budget).
+  const udengGeo = (() => {
+    const pos = [], R = 0.235, H = 0.15;
+    for (let i = 0; i < 6; i++) {
+      const a1 = i / 6 * Math.PI * 2, a2 = (i + 1) / 6 * Math.PI * 2;
+      pos.push(0, H, 0,
+        Math.cos(a2) * R, -H, Math.sin(a2) * R,
+        Math.cos(a1) * R, -H, Math.sin(a1) * R);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  })();
+  let armCount = 0;
+  crowdData.forEach((c) => { if (c.arms) c.arm = armCount++; });
+  crowdBodies = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.21, 0.26, 1.02, 5),
     new THREE.MeshLambertMaterial({}), crowdData.length);
   crowdHeads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.205, 0),
     new THREE.MeshLambertMaterial({ color: 0xa06a42 }), crowdData.length);
+  crowdArms = new THREE.InstancedMesh(armGeo,
+    new THREE.MeshLambertMaterial({ color: 0xa06a42 }), armCount);
+  crowdUdeng = new THREE.InstancedMesh(udengGeo,
+    new THREE.MeshLambertMaterial({}), crowdData.length);
   const col = new THREE.Color();
+  const UDENG = [0xf3ead8, 0xe8d5ae, 0xffffff, 0xd9c08a];
   crowdData.forEach((c, i) => {
     crowdBodies.setColorAt(i, col.setHex(c.shirt));
-    setCrowdMatrix(i, 0);
+    crowdUdeng.setColorAt(i, col.setHex(pick(UDENG)));
+    setCrowdMatrix(i);
   });
-  world.add(crowdBodies, crowdHeads);
+  // role props, instanced: glowing phones held high, banten offering stacks
+  // balanced on heads, kids riding on shoulders (body+head merged, vertex
+  // colours so one draw call each).
+  const roleGeo = (parts) => mergeGeometries(parts.map(([geo, c]) => {
+    const g = geo.index ? geo.toNonIndexed() : geo; // icosahedron is non-indexed
+    const col = new THREE.Color(c), n = g.attributes.position.count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return g;
+  }));
+  const phoneGeo = roleGeo([
+    [new THREE.BoxGeometry(0.17, 0.30, 0.03), 0x14121c],
+    [new THREE.BoxGeometry(0.145, 0.26, 0.012).translate(0, 0, -0.018), 0xcfe6ff],
+  ]);
+  const offeringGeo = roleGeo([
+    [new THREE.CylinderGeometry(0.20, 0.13, 0.16, 8), 0xc9a55c],
+    [new THREE.CylinderGeometry(0.16, 0.11, 0.14, 8).translate(0, 0.15, 0), 0xe4572e],
+    [new THREE.ConeGeometry(0.11, 0.24, 7).translate(0, 0.34, 0), 0xf7c948],
+  ]);
+  const kidGeo = roleGeo([
+    [new THREE.CylinderGeometry(0.15, 0.19, 0.52, 7).translate(0, 0.26, 0), 0xe4572e],
+    [new THREE.IcosahedronGeometry(0.155, 0).translate(0, 0.66, 0), 0xa06a42],
+    [new THREE.BoxGeometry(0.07, 0.42, 0.07).rotateZ(0.55).translate(-0.26, 0.55, 0), 0xa06a42],
+    [new THREE.BoxGeometry(0.07, 0.42, 0.07).rotateZ(-0.55).translate(0.26, 0.55, 0), 0xa06a42],
+  ]);
+  let phoneCount = 0, offeringCount = 0, kidCount = 0;
+  crowdData.forEach((c) => {
+    if (c.role === 'phone') c.phone = phoneCount++;
+    else if (c.role === 'offering') c.offering = offeringCount++;
+    else if (c.role === 'kid') c.kid = kidCount++;
+  });
+  crowdPhones = new THREE.InstancedMesh(phoneGeo,
+    new THREE.MeshBasicMaterial({ vertexColors: true }), Math.max(phoneCount, 1));
+  crowdOfferings = new THREE.InstancedMesh(offeringGeo,
+    new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(offeringCount, 1));
+  crowdKids = new THREE.InstancedMesh(kidGeo,
+    new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(kidCount, 1));
+  crowdData.forEach((c, i) => setCrowdMatrix(i));
+  for (const m of [crowdBodies, crowdHeads, crowdArms, crowdUdeng,
+    crowdPhones, crowdOfferings, crowdKids]) m.frustumCulled = false;
+  world.add(crowdBodies, crowdHeads, crowdArms, crowdUdeng,
+    crowdPhones, crowdOfferings, crowdKids);
 }
 
-function setCrowdMatrix(i, t) {
+function setCrowdMatrix(i) {
   const c = crowdData[i];
-  const bob = Math.abs(Math.sin(t * 3.4 + c.phase)) * 0.09;
-  dummy.rotation.set(0, c.phase, 0);
+  const energy = G.cheer / 100;
+  const dz = Math.abs(c.z + G.distance); // distance along street to player
+  // jump amplitude scales with cheer; a surge (big cheer gain / perfect
+  // spin) sends a bigger jump wave out from the player, a negative surge
+  // (stumble gasp) stills the crowd near the platform.
+  const amp = (0.04 + energy * 0.16) * (1 + G.crowdSurge * Math.exp(-dz / 18));
+  const bob = Math.abs(Math.sin(G.crowdClock + c.phase)) * amp * (c.front ? 1 : 0.7);
+  const gasp = G.crowdGasp * Math.exp(-dz / 22);
+  // lean in toward the road as cheer rises; recoil back on a gasp
+  const lean = (0.035 + energy * 0.085) * (c.front ? 1 : 0.55) - gasp * 0.11
+    + Math.sin(G.crowdClock + c.phase) * 0.015 * (0.3 + energy);
+  const sway = Math.sin(G.crowdClock * 0.5 + c.phase * 1.7) * 0.028 * (0.35 + energy);
+  dummy.rotation.order = 'YXZ'; // yaw first, then forward lean in local space
   dummy.scale.setScalar(c.scale);
-  dummy.position.set(c.x, 0.51 * c.scale + bob, c.z);
-  dummy.updateMatrix(); crowdBodies.setMatrixAt(i, dummy.matrix);
-  dummy.position.y = (1.02 + 0.24) * c.scale + bob;
-  dummy.updateMatrix(); crowdHeads.setMatrixAt(i, dummy.matrix);
+  // place a part whose centre sits h (local units) up the leaned body axis
+  const place = (h) => dummy.position.set(
+    c.x + c.fx * Math.sin(lean) * h * c.scale,
+    h * c.scale * Math.cos(lean) + bob,
+    c.z + c.fz * Math.sin(lean) * h * c.scale);
+  dummy.rotation.set(lean, c.yaw, sway);
+  place(0.51); dummy.updateMatrix(); crowdBodies.setMatrixAt(i, dummy.matrix);
+  place(1.23); dummy.updateMatrix(); crowdHeads.setMatrixAt(i, dummy.matrix);
+  // udeng with a slight per-person tilt so the row doesn't look stamped
+  dummy.rotation.set(lean + Math.sin(c.phase * 7.3) * 0.07, c.yaw,
+    sway + Math.cos(c.phase * 5.1) * 0.07);
+  place(1.38); dummy.updateMatrix(); crowdUdeng.setMatrixAt(i, dummy.matrix);
+  if (c.arm >= 0) {
+    // arms share the bob and wave a little harder as cheer rises
+    dummy.rotation.set(lean, c.yaw,
+      sway + Math.sin(G.crowdClock + c.phase) * 0.045 * (0.3 + energy));
+    place(0); dummy.updateMatrix(); crowdArms.setMatrixAt(c.arm, dummy.matrix);
+  }
+  // role props ride the same bob/lean; guard for the first build pass
+  // before the role meshes exist.
+  if (c.phone >= 0 && crowdPhones) {
+    dummy.rotation.set(lean - 0.25, c.yaw, sway);
+    place(1.78);
+    dummy.position.x += c.fx * 0.22; dummy.position.z += c.fz * 0.22;
+    dummy.updateMatrix(); crowdPhones.setMatrixAt(c.phone, dummy.matrix);
+  }
+  if (c.offering >= 0 && crowdOfferings) {
+    dummy.rotation.set(lean * 0.4, c.yaw, sway * 0.4); // balanced, steadier
+    place(1.52); dummy.updateMatrix();
+    crowdOfferings.setMatrixAt(c.offering, dummy.matrix);
+  }
+  if (c.kid >= 0 && crowdKids) {
+    dummy.rotation.set(lean, c.yaw,
+      sway + Math.sin(G.crowdClock * 1.3 + c.phase) * 0.06 * (0.3 + energy));
+    place(1.28); dummy.updateMatrix();
+    crowdKids.setMatrixAt(c.kid, dummy.matrix);
+  }
 }
 
 // ---------------- player (platform + carriers + effigy) ----------------
@@ -356,13 +645,19 @@ const player = new THREE.Group();       // x = lane, z = -distance
 const spinGroup = new THREE.Group();    // rotates during spins
 const platformGroup = new THREE.Group();// bobs / ducks
 const effigyAnchor = new THREE.Group(); // sway pivot at deck
-let effigyPrim, platformPrim;
+let effigyPrim, platformPrim, auraRing;
 const carriers = [];
 scene.add(player);
 player.add(spinGroup);
 spinGroup.add(platformGroup);
 
 function buildPlayer() {
+  // golden aura ring under the platform: pulses with cheer, flares on combo
+  auraRing = new THREE.Mesh(new THREE.RingGeometry(2.55, 3.05, 44),
+    new THREE.MeshBasicMaterial({ color: 0xf7c948, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false }));
+  auraRing.rotation.x = -Math.PI / 2;
+  auraRing.position.y = 0.04;
+  player.add(auraRing);
   platformPrim = buildPlatform();
   platformGroup.add(platformPrim);
   effigyAnchor.position.y = 0.34;
@@ -375,7 +670,7 @@ function buildPlayer() {
     for (const pz of [-2.7, -0.9, 0.9, 2.7]) {
       const anchor = new THREE.Group();
       anchor.position.set(px, 0, pz);
-      const prim = buildCarrier(shirtCols[ci % shirtCols.length]);
+      const prim = buildCarrier(shirtCols[ci % shirtCols.length], Math.sign(px));
       registerSlot('carrier', anchor, prim, 2.4);
       spinGroup.add(anchor);
       carriers.push({ anchor, prim, phase: (ci % 2) * Math.PI + pz });
@@ -396,7 +691,7 @@ function makeParticles(count, size) {
   scene.add(points);
   return { points, geo, vel: new Float32Array(count * 3), life: new Float32Array(count), count, cursor: 0 };
 }
-const confetti = makeParticles(360, 0.17);
+const confetti = makeParticles(520, 0.17);
 const CONFETTI_COLS = [0xf59a23, 0xf7c948, 0xe4572e, 0xf3ead8, 0x4c9a52, 0xe8a2c0].map((h) => new THREE.Color(h));
 function burst(x, y, z, n = 90, spread = 3.4) {
   const pos = confetti.geo.attributes.position.array;
@@ -412,6 +707,51 @@ function burst(x, y, z, n = 90, spread = 3.4) {
     colArr[i * 3] = c.r; colArr[i * 3 + 1] = c.g; colArr[i * 3 + 2] = c.b;
   }
   confetti.geo.attributes.color.needsUpdate = true;
+}
+// Ambient marigold petals drifting down around the parade; density and
+// swirl scale with cheer, and celebrations call petalShower() for a burst
+// thrown from the crowd. One Points draw call, recycled around the player.
+const petals = makeParticles(380, 0.15);
+petals.points.material.opacity = 0.9;
+function seedPetal(i, scatterY) {
+  const pos = petals.geo.attributes.position.array;
+  const colArr = petals.geo.attributes.color.array;
+  pos[i * 3] = G.sway.x + (Math.random() - 0.5) * 17;
+  pos[i * 3 + 1] = scatterY ? Math.random() * 9 : 7.5 + Math.random() * 3.5;
+  pos[i * 3 + 2] = -G.distance + 9 - Math.random() * 30;
+  petals.vel[i * 3] = (Math.random() - 0.5) * 0.7;
+  petals.vel[i * 3 + 1] = -(0.55 + Math.random() * 0.75);
+  petals.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.5;
+  petals.life[i] = 4 + Math.random() * 5;
+  const c = CONFETTI_COLS[(Math.random() * 4) | 0]; // marigold/gold/red/cream
+  colArr[i * 3] = c.r; colArr[i * 3 + 1] = c.g; colArr[i * 3 + 2] = c.b;
+}
+for (let i = 0; i < petals.count; i++) seedPetal(i, true);
+petals.geo.attributes.color.needsUpdate = true;
+let petalBoost = 0;
+function petalShower(n = 50) { petalBoost = Math.min(1, petalBoost + n / 90); }
+function updatePetals(dt) {
+  const pos = petals.geo.attributes.position.array;
+  const active = Math.floor(petals.count * clamp(0.22 + G.cheer / 130 + petalBoost * 0.55, 0, 1));
+  petalBoost = Math.max(0, petalBoost - dt * 0.35);
+  for (let i = 0; i < petals.count; i++) {
+    if (i >= active) { pos[i * 3 + 1] = -50; continue; }
+    petals.life[i] -= dt;
+    const swayX = Math.sin(G.time * 1.9 + i * 1.37) * 0.85;
+    pos[i * 3] += (petals.vel[i * 3] + swayX) * dt;
+    pos[i * 3 + 1] += petals.vel[i * 3 + 1] * dt;
+    pos[i * 3 + 2] += petals.vel[i * 3 + 2] * dt;
+    if (pos[i * 3 + 1] < 0.06 || petals.life[i] <= 0 ||
+        pos[i * 3 + 2] > -G.distance + 13 || pos[i * 3 + 2] < -G.distance - 34) seedPetal(i, false);
+  }
+  petals.geo.attributes.position.needsUpdate = true;
+}
+// Firework: a high confetti shell with a screen flash, for perfect spins
+// and the finale.
+function firework(x, z, big = false) {
+  burst(x, big ? 11.5 : 9.5, z, big ? 150 : 90, big ? 5.2 : 3.8);
+  screenFlash(big ? 0.4 : 0.24);
+  audio.chime(true);
 }
 function updateParticles(dt) {
   const pos = confetti.geo.attributes.position.array;
@@ -440,8 +780,41 @@ function banner(text, sub = '', secs = 2.2) {
 }
 function addCheer(delta, why = '') {
   G.cheer = clamp(G.cheer + delta, 0, 100);
+  // a big cheer gain makes the crowd surge: a jump wave from the player
+  if (delta >= 6) G.crowdSurge = Math.max(G.crowdSurge, Math.min(0.8, delta * 0.07));
   if (why && delta !== 0) banner(why, `${delta > 0 ? '+' : ''}${delta} cheer`, 1.7);
+  // cheer milestones: the village notices when the parade catches fire
+  const band = G.cheer >= 92 ? 92 : G.cheer >= 80 ? 80 : G.cheer >= 60 ? 60 : 0;
+  if (band > G.cheerMark && (G.mode === 'carry' || G.mode === 'spin')) {
+    G.cheerMark = band;
+    G.crowdSurge = Math.max(G.crowdSurge, 0.8);
+    petalShower(70);
+    audio.cheer(band >= 80);
+    setTimeout(() => { if (G.mode === 'carry') banner(band >= 92 ? 'THE VILLAGE IS ROARING!' : band >= 80 ? 'THE CROWD IS ON FIRE!' : 'THE PARADE FINDS ITS RHYTHM!', '', 1.8); }, 1750);
+  } else if (band < G.cheerMark) G.cheerMark = band;
 }
+// Combo: consecutive clean passes / good+perfect spins build a streak.
+// Every streak step adds bonus cheer; a scrape, snag or stumble breaks it.
+function comboHit(label) {
+  G.combo++;
+  G.bestCombo = Math.max(G.bestCombo, G.combo);
+  const bonus = G.combo >= 2 ? Math.min(6, G.combo) : 0;
+  if (bonus) {
+    G.cheer = clamp(G.cheer + bonus, 0, 100);
+    setTimeout(() => { if (G.mode === 'carry' || G.mode === 'spin') banner(`${label} ×${G.combo} COMBO!`, `+${bonus} bonus cheer`, 1.5); }, 1720);
+    petalShower(26 + G.combo * 8);
+  }
+  const el = $('combo');
+  el.classList.remove('hidden', 'pop'); void el.offsetWidth; el.classList.add('pop');
+  el.classList.toggle('hot', G.combo >= 4);
+  $('combo-num').textContent = `×${Math.max(2, G.combo)}`;
+}
+function comboBreak() {
+  if (G.combo >= 3) banner('COMBO LOST!', `streak of ${G.combo} ends`, 1.4);
+  G.combo = 0;
+  $('combo').classList.add('hidden');
+}
+function screenFlash(strength = 0.35) { G.flash = Math.max(G.flash, strength); }
 
 // ---------------- run control ----------------
 function resetRun() {
@@ -449,7 +822,11 @@ function resetRun() {
   G.sway = createSway();
   G.duckAmount = 0; G.stumbleTimer = 0; G.stumbleCooldown = 0;
   G.shake = 0; G.jolt = 0; G.windTorque = 0; G.windUntil = -1;
+  G.crowdSurge = 0; G.crowdGasp = 0;
   G.stats = { stumbles: 0, perfects: 0, goods: 0, cleans: 0, scrapes: 0 };
+  G.combo = 0; G.bestCombo = 0; G.slowmo = 0; G.fovKick = 0; G.flash = 0;
+  G.surgeUntil = -1; G.cheerMark = 72;
+  $('combo').classList.add('hidden');
   G.spin = null;
   G.events = G.layout.events.map((e) => ({ ...e, done: false, warned: false }));
   spinGroup.rotation.y = 0;
@@ -477,7 +854,7 @@ function endRun(won) {
   $('spin-ring').classList.add('hidden');
   $('btn-spin').classList.remove('ready');
   $('tutorial').classList.add('hidden');
-  const score = Math.max(0, Math.round(G.cheer * 10 + G.stats.perfects * 150 + G.stats.goods * 60 + G.stats.cleans * 40 - G.stats.stumbles * 100));
+  const score = Math.max(0, Math.round(G.cheer * 10 + G.stats.perfects * 150 + G.stats.goods * 60 + G.stats.cleans * 40 + G.bestCombo * 75 - G.stats.stumbles * 100));
   const rank = !won ? '—' : G.cheer >= 82 ? 'S' : G.cheer >= 64 ? 'A' : G.cheer >= 44 ? 'B' : 'C';
   $('end-kicker').textContent = won ? 'THE FINAL CROSSROADS' : 'THE CROWD GOES QUIET';
   $('end-title').textContent = won ? 'PARADE COMPLETE!' : 'THE CHEER FADES…';
@@ -490,14 +867,16 @@ function endRun(won) {
     [score, 'SCORE'], [`${Math.round(G.cheer)}`, 'CHEER LEFT'],
     [`${G.stats.perfects}★ ${G.stats.goods}☆`, 'SPINS'],
     [`${G.stats.stumbles}`, 'STUMBLES'],
-    [`${G.stats.cleans}`, 'CLEAN PASSES'], [`${mins}:${String(secs).padStart(2, '0')}`, 'TIME'],
+    [`${G.stats.cleans}`, 'CLEAN PASSES'], [`×${Math.max(0, G.bestCombo)}`, 'BEST COMBO'],
+    [`${mins}:${String(secs).padStart(2, '0')}`, 'TIME'],
   ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
   setTimeout(() => $('end-screen').classList.remove('hidden'), won ? 1400 : 700);
   if (won) {
     audio.cheer(true);
-    for (let i = 0; i < 4; i++) {
-      setTimeout(() => burst(G.sway.x + (Math.random() - 0.5) * 6, 7.5, -G.distance + (Math.random() - 0.5) * 6, 110, 4.2), i * 320);
+    for (let i = 0; i < 5; i++) {
+      setTimeout(() => firework(G.sway.x + (Math.random() - 0.5) * 9, -G.distance - 4 + (Math.random() - 0.5) * 7, i === 4), i * 340);
     }
+    petalShower(100);
   } else audio.thud();
 }
 function togglePause(force) {
@@ -540,7 +919,11 @@ function stumble(big = false) {
   G.sway.theta *= 0.5;
   G.shake = Math.max(G.shake, big ? 0.55 : 0.38);
   G.jolt = 1;
+  comboBreak();
   addCheer(big ? -11 : -9, 'STUMBLE!');
+  screenFlash(0.18);
+  // crowd gasps: jumping stills and bodies recoil near the platform
+  G.crowdSurge = -0.8; G.crowdGasp = 1;
   audio.thud();
 }
 function crossEvent(e) {
@@ -556,21 +939,21 @@ function crossEvent(e) {
     }
     case 'wind': break; // handled by proximity below
     case 'gate':
-      if (Math.abs(x) <= 0.52) { G.stats.cleans++; addCheer(7, 'CLEAN THROUGH THE GATE!'); audio.cheer(false); burst(x, 6.4, -e.at, 40, 2.4); }
-      else if (Math.abs(x) <= 1.05) { G.stats.scrapes++; addCheer(-6, 'SCRAPED THE GATE!'); impulse(G.sway, -Math.sign(x) * 0.34); G.shake = Math.max(G.shake, 0.25); audio.scrape(); }
+      if (Math.abs(x) <= 0.52) { G.stats.cleans++; addCheer(7, Math.abs(x) > 0.38 ? 'THREADED THE GATE!' : 'CLEAN THROUGH THE GATE!'); comboHit('CLEAN'); audio.cheer(false); burst(x, 6.4, -e.at, 40, 2.4); }
+      else if (Math.abs(x) <= 1.05) { G.stats.scrapes++; comboBreak(); addCheer(-6, 'SCRAPED THE GATE!'); impulse(G.sway, -Math.sign(x) * 0.34); G.shake = Math.max(G.shake, 0.25); audio.scrape(); }
       else { addCheer(-6, 'CLIPPED THE TOWER!'); impulse(G.sway, -Math.sign(x) * 0.5); stumble(true); }
       break;
     case 'cable':
-      if (G.duckAmount > 0.55) { G.stats.cleans++; addCheer(5, 'DUCKED UNDER!'); audio.cheer(false); }
+      if (G.duckAmount > 0.55) { G.stats.cleans++; addCheer(5, G.duckAmount < 0.72 ? 'JUST UNDER THE CABLES!' : 'DUCKED UNDER!'); comboHit('CLEAN'); audio.cheer(false); }
       else { addCheer(-4, 'SNAGGED THE CABLES!'); impulse(G.sway, (x >= 0 ? -1 : 1) * 0.46); stumble(false); }
       break;
     case 'penjor':
-      if (e.side * x > 1.12) { G.stats.scrapes++; addCheer(-5, 'BRUSHED THE PENJOR!'); impulse(G.sway, -e.side * 0.4); G.shake = Math.max(G.shake, 0.22); audio.scrape(); }
-      else { G.stats.cleans++; addCheer(3, 'UNDER THE PENJOR!'); }
+      if (e.side * x > 1.12) { G.stats.scrapes++; comboBreak(); addCheer(-5, 'BRUSHED THE PENJOR!'); impulse(G.sway, -e.side * 0.4); G.shake = Math.max(G.shake, 0.22); audio.scrape(); }
+      else { G.stats.cleans++; addCheer(3, e.side * x > 0.82 ? 'SO CLOSE TO THE PENJOR!' : 'UNDER THE PENJOR!'); comboHit('CLEAN'); }
       break;
     case 'crowd':
-      if (e.side * x > 0.78) { G.stats.scrapes++; addCheer(-5, 'INTO THE CROWD!'); impulse(G.sway, -e.side * 0.38); audio.scrape(); }
-      else { G.stats.cleans++; addCheer(3, 'THROUGH THE CROWD!'); impulse(G.sway, e.side * 0.16); }
+      if (e.side * x > 0.78) { G.stats.scrapes++; comboBreak(); addCheer(-5, 'INTO THE CROWD!'); impulse(G.sway, -e.side * 0.38); audio.scrape(); }
+      else { G.stats.cleans++; addCheer(3, e.side * x > 0.5 ? 'BRUSHED PAST THE CROWD!' : 'THROUGH THE CROWD!'); comboHit('CLEAN'); impulse(G.sway, e.side * 0.16); }
       break;
     case 'spin': case 'finale':
       beginSpin(e);
@@ -598,16 +981,26 @@ function judgeSpin() {
   if (deviation <= 35) {
     G.stats.perfects++;
     addCheer(12, s.finale ? `PERFECT SPIN ${s.done + 1}/3!` : 'PERFECT SPIN!');
+    G.crowdSurge = Math.max(G.crowdSurge, 0.8); // the ring erupts
     G.sway.omega *= 0.25; G.sway.theta *= 0.45;
-    audio.chime(true); audio.cheer(true);
+    audio.cheer(true);
+    comboHit('PERFECT');
+    firework(G.sway.x, -G.distance - 3, s.finale);
     burst(G.sway.x, 7.6, -G.distance, 110, 3.8);
+    petalShower(80);
+    G.slowmo = 0.55; G.fovKick = 1; // brief slow-mo + camera punch
+    G.surgeUntil = G.time + 3.2; // carriers surge forward after the spin
   } else if (deviation <= 68) {
     G.stats.goods++;
     addCheer(6, 'GOOD SPIN!');
     G.sway.omega *= 0.45; G.sway.theta *= 0.65;
     audio.chime(false); audio.cheer(false);
+    comboHit('GOOD');
     burst(G.sway.x, 7.2, -G.distance, 60, 3);
+    petalShower(40);
+    G.fovKick = Math.max(G.fovKick, 0.55);
   } else {
+    comboBreak();
     addCheer(-5, 'MISTIMED SPIN!');
     impulse(G.sway, (s.needle % 360 < 180 ? 1 : -1) * 0.5);
     audio.scrape();
@@ -633,6 +1026,7 @@ function update(dt) {
   G.time += dt;
   const playing = G.mode === 'carry' || G.mode === 'spin';
   if (playing) G.runTime += dt;
+  if (G.mode === 'carry') audio.intensity = clamp(0.42 + G.cheer / 130 + G.combo * 0.045, 0.42, 1.15);
   audio.update();
 
   // banners / tutorial expiry
@@ -666,6 +1060,7 @@ function update(dt) {
         audio.whoosh();
       }
     }
+    if (G.time < G.surgeUntil) target *= 1.28; // post-spin surge
     if (G.stumbleTimer > 0) target *= 0.42;
     if (duck) target *= 0.85;
     G.speed = lerp(G.speed, target, 1 - Math.exp(-dt * 2.2));
@@ -745,7 +1140,7 @@ function update(dt) {
   else if (G.mode === 'carry') spinGroup.rotation.y *= (1 - dt * 6);
 
   const bob = Math.sin(G.walkPhase * 2) * 0.055 * walking - G.jolt * 0.16;
-  platformGroup.position.y = lerp(2.08, 1.22, G.duckAmount) + bob;
+  platformGroup.position.y = lerp(2.08, 1.42, G.duckAmount) + bob;
   platformGroup.rotation.z = -G.sway.theta * 0.22 + u * -0.03;
   platformGroup.rotation.x = Math.sin(G.walkPhase) * 0.012 * walking + G.jolt * 0.05;
   effigyAnchor.rotation.z = -G.sway.theta;
@@ -759,8 +1154,10 @@ function update(dt) {
   }
   for (const c of carriers) {
     const step = Math.sin(G.walkPhase + c.phase);
-    c.anchor.position.y = Math.abs(Math.cos(G.walkPhase + c.phase)) * 0.07 * walking - G.jolt * 0.1;
-    c.anchor.scale.y = lerp(1, 0.8, G.duckAmount);
+    // bob mostly with the platform so the gripping hands stay on the pole;
+    // duck squat depth matches the lowered platform for the same reason
+    c.anchor.position.y = bob * 0.85 + Math.abs(Math.cos(G.walkPhase + c.phase)) * 0.025 * walking - G.jolt * 0.1;
+    c.anchor.scale.y = lerp(1, 0.7, G.duckAmount);
     if (c.prim.visible) {
       c.prim.userData.legs[0].rotation.x = step * 0.62 * walking;
       c.prim.userData.legs[1].rotation.x = -step * 0.62 * walking;
@@ -781,13 +1178,27 @@ function update(dt) {
     for (const c of cullables) c.obj.visible = c.z < pzNow + 22 && c.z > pzNow - 132;
   }
 
-  // crowd bobbing near the player
+  // crowd bobbing near the player: jump frequency scales with cheer via an
+  // accumulated clock (so cheer changes don't scramble everyone's phase),
+  // surge/gasp decay back to neutral.
+  G.crowdClock += dt * (2.4 + G.cheer * 0.018);
+  if (G.crowdSurge > 0) G.crowdSurge = Math.max(0, G.crowdSurge - dt * 0.5);
+  else if (G.crowdSurge < 0) G.crowdSurge = Math.min(0, G.crowdSurge + dt * 1.1);
+  G.crowdGasp = Math.max(0, G.crowdGasp - dt * 1.6);
   if (crowdBodies) {
     let dirty = false;
     for (let i = 0; i < crowdData.length; i++) {
-      if (Math.abs(crowdData[i].z + G.distance) < 58) { setCrowdMatrix(i, G.time); dirty = true; }
+      if (Math.abs(crowdData[i].z + G.distance) < 58) { setCrowdMatrix(i); dirty = true; }
     }
-    if (dirty) { crowdBodies.instanceMatrix.needsUpdate = true; crowdHeads.instanceMatrix.needsUpdate = true; }
+    if (dirty) {
+      crowdBodies.instanceMatrix.needsUpdate = true;
+      crowdHeads.instanceMatrix.needsUpdate = true;
+      crowdArms.instanceMatrix.needsUpdate = true;
+      crowdUdeng.instanceMatrix.needsUpdate = true;
+      if (crowdPhones) crowdPhones.instanceMatrix.needsUpdate = true;
+      if (crowdOfferings) crowdOfferings.instanceMatrix.needsUpdate = true;
+      if (crowdKids) crowdKids.instanceMatrix.needsUpdate = true;
+    }
   }
   // torch flames + pooled lights
   const pz = -G.distance;
@@ -829,8 +1240,25 @@ function update(dt) {
     pz + back,
   );
   camera.lookAt(G.sway.x * 0.78, 3.6, pz - 9);
+  camera.rotation.z += -G.sway.theta * 0.10; // lean with the effigy
+  const baseFov = aspect < 0.85 ? 69 : 55;
+  const wantFov = baseFov + G.fovKick * 7 + clamp(G.speed - 3.6, 0, 1.6) * 1.6;
+  if (Math.abs(camera.fov - wantFov) > 0.05) {
+    camera.fov = lerp(camera.fov, wantFov, 1 - Math.exp(-dt * 7));
+    camera.updateProjectionMatrix();
+  }
 
+  if (auraRing) {
+    const pulse = 1 + Math.sin(G.time * 3.1) * 0.045 + G.combo * 0.012;
+    auraRing.scale.setScalar(pulse);
+    auraRing.material.opacity = clamp(0.16 + G.cheer / 260 + G.combo * 0.03 + Math.sin(G.time * 3.1) * 0.05, 0.12, 0.72);
+    auraRing.material.color.setHex(G.combo >= 4 ? 0xffd76b : 0xf7c948);
+  }
+  G.flash = Math.max(0, G.flash - dt * 1.9);
+  $('flash').style.opacity = G.flash.toFixed(3);
+  G.fovKick = Math.max(0, G.fovKick - dt * 1.7);
   updateParticles(dt);
+  updatePetals(dt);
 }
 
 let hudCache = {};
@@ -961,6 +1389,10 @@ window.__OGOH__ = {
       stats: { ...G.stats }, layoutSource: G.layoutSource, props: G.propSummary,
       keys: [...input.keys], u: +inputU().toFixed(2),
       drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+      combo: G.combo, bestCombo: G.bestCombo,
+      crowdSurge: +G.crowdSurge.toFixed(2), crowdGasp: +G.crowdGasp.toFixed(2),
+      crowdAmp: +(0.04 + G.cheer / 100 * 0.16).toFixed(3),
+      crowdTotal: crowdData.length, crowdArms: crowdArms ? crowdArms.count : 0,
     };
   },
   start: startRun,
@@ -980,7 +1412,8 @@ function frame(now) {
   const frameDt = clamp((now - last) / 1000, 0, 0.5);
   last = now;
   if (G.mode !== 'pause') {
-    accumulator += frameDt;
+    if (G.slowmo > 0) { G.slowmo -= frameDt; accumulator += frameDt * 0.32; }
+    else accumulator += frameDt;
     let steps = 0;
     while (accumulator >= STEP && steps < 30) {
       update(STEP);
