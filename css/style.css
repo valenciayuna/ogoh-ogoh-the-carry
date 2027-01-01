@@ -159,10 +159,10 @@ html, body {
 /* tutorial */
 #tutorial {
   position: absolute; left: 50%; bottom: calc(158px + env(safe-area-inset-bottom));
-  transform: translateX(-50%); width: min(92vw, 480px);
+  transform: translateX(-50%); width: min(92vw, 430px);
   background: var(--panel); border: 2px solid var(--marigold); border-radius: 16px;
-  padding: 10px 14px; display: flex; flex-direction: column; gap: 4px;
-  font-size: 13.5px; line-height: 1.4; text-align: center;
+  padding: 8px 12px; display: flex; flex-direction: column; gap: 3px;
+  font-size: 12.5px; line-height: 1.4; text-align: center;
   box-shadow: 0 10px 34px rgba(0,0,0,0.55);
 }
 #tutorial strong { color: var(--gold); font-size: 17px; }
