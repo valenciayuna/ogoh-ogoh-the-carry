@@ -890,3 +890,63 @@ export function buildStall(canopyColor = 0xb8312a) {
   g.add(lamp, glow);
   return g;
 }
+
+// ---------- crossing scooter + rider (dynamic incident prop) ----------
+// Built facing +x; main.js flips it for the crossing direction.
+export function buildScooter(color = 0x3e7cb1) {
+  const g = new THREE.Group();
+  g.add(mergedColored([
+    { g: tgeo(cyl(0.30, 0.30, 0.12, 12), 0.62, 0.30, 0, Math.PI / 2), c: 0x1c1a22 }, // front wheel
+    { g: tgeo(cyl(0.30, 0.30, 0.12, 12), -0.62, 0.30, 0, Math.PI / 2), c: 0x1c1a22 }, // rear wheel
+    { g: tgeo(cyl(0.13, 0.13, 0.14, 10), 0.62, 0.30, 0, Math.PI / 2), c: 0xd8d3c8 },
+    { g: tgeo(cyl(0.13, 0.13, 0.14, 10), -0.62, 0.30, 0, Math.PI / 2), c: 0xd8d3c8 },
+    { g: tgeo(box(1.15, 0.16, 0.34), -0.05, 0.52, 0), c: color },                    // floorboard/body
+    { g: tgeo(box(0.34, 0.72, 0.42), 0.55, 0.78, 0, 0, 0, -0.22), c: color },         // leg shield
+    { g: tgeo(box(0.78, 0.16, 0.40), -0.38, 0.92, 0), c: 0x2a2438 },                  // seat
+    { g: tgeo(cyl(0.035, 0.035, 0.62, 6), 0.66, 1.18, 0, 0, 0, 0.35), c: 0x8a8a92 },  // stem
+    { g: tgeo(cyl(0.03, 0.03, 0.58, 6), 0.56, 1.42, 0, Math.PI / 2), c: 0x2a2438 },   // handlebar
+    { g: tgeo(box(0.42, 0.34, 0.46), -0.86, 1.02, 0), c: COL.marigold },              // delivery box
+    // rider: torso, head + helmet, arms to bars, legs
+    { g: tgeo(cyl(0.17, 0.21, 0.62, 8), -0.30, 1.32, 0, 0, 0, 0.18), c: 0xe4572e },
+    { g: tgeo(sph(0.165, 10), -0.18, 1.78, 0), c: COL.skin },
+    { g: tgeo(sph(0.19, 10), -0.20, 1.86, 0, 0, 0, 0, 1, 0.72, 1), c: 0xf7c948 },     // helmet
+    { g: limb(-0.24, 1.52, 0.16, 0.52, 1.40, 0.24, 0.055, 0.045), c: COL.skin },
+    { g: limb(-0.24, 1.52, -0.16, 0.52, 1.40, -0.24, 0.055, 0.045), c: COL.skin },
+    { g: limb(-0.36, 1.05, 0.15, 0.05, 0.62, 0.20, 0.075, 0.06), c: 0x2e3a5c },
+    { g: limb(-0.36, 1.05, -0.15, 0.05, 0.62, -0.20, 0.075, 0.06), c: 0x2e3a5c },
+  ]));
+  const lamp = mesh(sph(0.09, 8), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }), 0.76, 1.22, 0);
+  const glow = glowSprite(1.7, 0.75); glow.position.set(0.85, 1.22, 0);
+  g.add(lamp, glow);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+
+// ---------- photo-moment arch: marigold garland + phone flashes ----------
+// Pass centred and steady under it for the snapshot bonus.
+export function buildPhotoArch(halfWidth = 4.4) {
+  const g = new THREE.Group();
+  const parts = [];
+  for (const side of [-1, 1]) {
+    parts.push({ g: tgeo(cyl(0.07, 0.09, 5.6, 7), side * (halfWidth - 0.15), 2.8, 0), c: COL.bambooDark });
+    parts.push({ g: tgeo(box(0.5, 0.34, 0.12), side * (halfWidth - 0.15), 3.15, 0.1), c: 0x1c1a22 }); // phone
+  }
+  // garland swag across the street: marigold + cream beads on a sag curve
+  for (let i = 0; i <= 26; i++) {
+    const t = i / 26, x = (t - 0.5) * 2 * (halfWidth - 0.15);
+    const y = 5.55 - Math.sin(t * Math.PI) * 0.85;
+    parts.push({ g: tgeo(sph(0.13, 7), x, y, 0), c: i % 3 === 0 ? COL.cream : (i % 3 === 1 ? COL.marigold : COL.marigold2) });
+  }
+  g.add(mergedColored(parts));
+  // golden ring on the road marking the sweet spot
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.55, 1.95, 36),
+    new THREE.MeshBasicMaterial({ color: 0xf7c948, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
+  g.add(ring);
+  for (const side of [-1, 1]) {
+    const glow = glowSprite(1.5, 0.55);
+    glow.position.set(side * (halfWidth - 0.15), 3.15, 0.25);
+    g.add(glow);
+  }
+  return g;
+}
