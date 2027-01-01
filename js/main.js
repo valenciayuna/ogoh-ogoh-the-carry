@@ -10,6 +10,7 @@ import {
   buildEffigy, buildCarrier, buildPlatform, buildPenjor, buildGate,
   buildCableSpan, buildTorch, buildDrum,
   buildCompoundWall, buildBale, buildMeru, buildBanjarHall, buildHouse, buildStall,
+  buildScooter, buildPhotoArch,
 } from './props.js';
 import { ParadeAudio } from './audio.js';
 import { mergeGeometries } from '../vendor/addons/utils/BufferGeometryUtils.js';
@@ -28,8 +29,8 @@ const SPEED_MULT = clamp(parseFloat(params.get('fast') || '1') || 1, 1, 12); // 
 // ---------------- renderer / scene ----------------
 const canvas = $('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.shadowMap.enabled = true;
+renderer.setPixelRatio(params.get('qa') === '1' ? 0.5 : Math.min(devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = params.get('qa') !== '1';
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
@@ -105,7 +106,8 @@ const G = {
   stumbleTimer: 0, stumbleCooldown: 0, shake: 0, jolt: 0,
   crowdSurge: 0, crowdGasp: 0, crowdClock: 0, // crowd reaction state
   windTorque: 0, windUntil: -1,
-  stats: { stumbles: 0, perfects: 0, goods: 0, cleans: 0, scrapes: 0 },
+  stats: { stumbles: 0, perfects: 0, goods: 0, cleans: 0, scrapes: 0, chants: 0, photos: 0, scooters: 0 },
+  chant: null, chantHop: 0, prevSpin: false, best: +(localStorage.getItem('ogohBest') || 0), newBest: false,
   combo: 0, bestCombo: 0, slowmo: 0, fovKick: 0, flash: 0, surgeUntil: -1,
   cheerMark: 72, // last cheer milestone band announced
   spin: null, tutorialUntil: 0, bannerUntil: 0, subUntil: 0,
@@ -130,7 +132,8 @@ scene.add(world);
 const torchFlames = [];   // {pos: Vector3, flame, core, phase}
 const cullables = [];     // {obj, z} distance-culled street dressing
 function addCullable(obj, z) { cullables.push({ obj, z }); world.add(obj); }
-const crowdData = [];     // {x,z,phase,scale,shirt,front,side,yaw,fx,fz,arm}
+const crowdData = [];
+const scooters = []; // {group, at, side, honked}     // {x,z,phase,scale,shirt,front,side,yaw,fx,fz,arm}
 let crowdBodies, crowdHeads, crowdArms, crowdUdeng, crowdPhones, crowdOfferings, crowdKids;
 const dummy = new THREE.Object3D();
 const SHIRTS = [0xf3ead8, 0xe4572e, 0xf7c948, 0x4c9a52, 0x3e7cb1, 0xb8312a, 0xe8a2c0, 0x7a2e5e];
@@ -419,6 +422,16 @@ function buildWorld(layout) {
         stripe.position.set(-HW + 0.7 + i * ((HW * 2 - 1.4) / 6), 0.175, -e.at);
         addCullable(stripe, -e.at);
       }
+    } else if (e.type === 'scooter') {
+      const group = buildScooter(pick([0x3e7cb1, 0xb8312a, 0x1f7a6d, 0xe4572e]));
+      group.position.set(e.side * 8.5, 0, -e.at);
+      group.rotation.y = e.side > 0 ? Math.PI : 0; // face crossing direction
+      world.add(group);
+      scooters.push({ group, at: e.at, side: e.side, honked: false });
+    } else if (e.type === 'photo') {
+      const arch = buildPhotoArch(HW);
+      arch.position.set(0, 0, -e.at);
+      addCullable(arch, -e.at);
     } else if (e.type === 'spin' || e.type === 'finale') {
       // gamelan corner: drum slot + metallophone + seated player silhouette
       for (const side of [-1, 1]) {
@@ -815,6 +828,40 @@ function comboBreak() {
   $('combo').classList.add('hidden');
 }
 function screenFlash(strength = 0.35) { G.flash = Math.max(G.flash, strength); }
+function currentScore() {
+  return Math.max(0, Math.round(G.cheer * 10 + G.stats.perfects * 150 + G.stats.goods * 60
+    + G.stats.cleans * 40 + G.stats.chants * 80 + G.stats.photos * 100 + G.stats.scooters * 60
+    + G.bestCombo * 75 - G.stats.stumbles * 100));
+}
+// Chant beat: the leader calls, tap SPIN/SPACE when the needle crosses
+// the gold zone. Perfect = team heave, surge + crowd eruption.
+function beginChant() {
+  G.chant = { t: 0, target: 1.15, judged: false };
+  $('chant').classList.remove('hidden');
+  $('btn-spin').classList.add('ready');
+  audio.chantCall();
+}
+function judgeChant() {
+  const c = G.chant; if (!c || c.judged) return;
+  c.judged = true;
+  const off = Math.abs(c.t - c.target);
+  G.chantHop = 1;
+  if (off <= 0.20) {
+    G.stats.chants++; addCheer(8, 'PERFECT HEAVE!'); comboHit('HEAVE');
+    G.crowdSurge = Math.max(G.crowdSurge, 0.85); G.surgeUntil = G.time + 2.4;
+    G.sway.omega *= 0.45; petalShower(60); burst(G.sway.x, 6.8, -G.distance, 70, 3.2);
+    audio.chantHit(true);
+  } else if (off <= 0.48) {
+    G.stats.chants++; addCheer(4, 'HEAVE!'); comboHit('HEAVE');
+    G.crowdSurge = Math.max(G.crowdSurge, 0.5); petalShower(30);
+    audio.chantHit(false);
+  } else {
+    addCheer(-2, c.t < c.target ? 'TOO EARLY!' : 'TOO LATE!');
+    comboBreak(); audio.scrape();
+  }
+  setTimeout(() => { $('chant').classList.add('hidden'); if (G.mode === 'carry') $('btn-spin').classList.remove('ready'); }, 450);
+  G.chant = null;
+}
 
 // ---------------- run control ----------------
 function resetRun() {
@@ -823,7 +870,10 @@ function resetRun() {
   G.duckAmount = 0; G.stumbleTimer = 0; G.stumbleCooldown = 0;
   G.shake = 0; G.jolt = 0; G.windTorque = 0; G.windUntil = -1;
   G.crowdSurge = 0; G.crowdGasp = 0;
-  G.stats = { stumbles: 0, perfects: 0, goods: 0, cleans: 0, scrapes: 0 };
+  G.stats = { stumbles: 0, perfects: 0, goods: 0, cleans: 0, scrapes: 0, chants: 0, photos: 0, scooters: 0 };
+  G.chant = null; G.chantHop = 0; G.newBest = false;
+  $('chant').classList.add('hidden');
+  for (const sc of scooters) sc.honked = false;
   G.combo = 0; G.bestCombo = 0; G.slowmo = 0; G.fovKick = 0; G.flash = 0;
   G.surgeUntil = -1; G.cheerMark = 72;
   $('combo').classList.add('hidden');
@@ -854,7 +904,9 @@ function endRun(won) {
   $('spin-ring').classList.add('hidden');
   $('btn-spin').classList.remove('ready');
   $('tutorial').classList.add('hidden');
-  const score = Math.max(0, Math.round(G.cheer * 10 + G.stats.perfects * 150 + G.stats.goods * 60 + G.stats.cleans * 40 + G.bestCombo * 75 - G.stats.stumbles * 100));
+  const score = currentScore();
+  G.newBest = score > G.best;
+  if (G.newBest) { G.best = score; try { localStorage.setItem('ogohBest', String(score)); } catch (_) {} }
   const rank = !won ? '—' : G.cheer >= 82 ? 'S' : G.cheer >= 64 ? 'A' : G.cheer >= 44 ? 'B' : 'C';
   $('end-kicker').textContent = won ? 'THE FINAL CROSSROADS' : 'THE CROWD GOES QUIET';
   $('end-title').textContent = won ? 'PARADE COMPLETE!' : 'THE CHEER FADES…';
@@ -864,10 +916,10 @@ function endRun(won) {
     : 'The carriers set the platform down gently. Rest, regroup, and shoulder it again — the street is still waiting.';
   const mins = Math.floor(G.runTime / 60), secs = Math.round(G.runTime % 60);
   $('end-stats').innerHTML = [
-    [score, 'SCORE'], [`${Math.round(G.cheer)}`, 'CHEER LEFT'],
+    [score, G.newBest ? '★ NEW BEST!' : 'SCORE'], [`${G.best}`, 'BEST'], [`${Math.round(G.cheer)}`, 'CHEER LEFT'],
     [`${G.stats.perfects}★ ${G.stats.goods}☆`, 'SPINS'],
     [`${G.stats.stumbles}`, 'STUMBLES'],
-    [`${G.stats.cleans}`, 'CLEAN PASSES'], [`×${Math.max(0, G.bestCombo)}`, 'BEST COMBO'],
+    [`${G.stats.cleans}`, 'CLEAN PASSES'], [`${G.stats.chants}`, 'HEAVES'], [`${G.stats.photos}`, 'PHOTOS'], [`×${Math.max(0, G.bestCombo)}`, 'BEST COMBO'],
     [`${mins}:${String(secs).padStart(2, '0')}`, 'TIME'],
   ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
   setTimeout(() => $('end-screen').classList.remove('hidden'), won ? 1400 : 700);
@@ -903,6 +955,8 @@ const WARN_TEXT = {
   spin: ['INTERSECTION AHEAD', 'Get ready to SPIN!'],
   finale: ['THE FINAL CROSSROADS', 'Triple spin to finish!'],
   wind: ['THE WIND PICKS UP…', 'A gust is coming!'],
+  scooter: (e) => ['SCOOTER CROSSING!', e.side > 0 ? 'Stay right — behind it!' : 'Stay left — behind it!'],
+  photo: ['PHOTO MOMENT!', 'Centre up and hold steady!'],
 };
 function warnFor(e) {
   const w = WARN_TEXT[e.type];
@@ -954,6 +1008,22 @@ function crossEvent(e) {
     case 'crowd':
       if (e.side * x > 0.78) { G.stats.scrapes++; comboBreak(); addCheer(-5, 'INTO THE CROWD!'); impulse(G.sway, -e.side * 0.38); audio.scrape(); }
       else { G.stats.cleans++; addCheer(3, e.side * x > 0.5 ? 'BRUSHED PAST THE CROWD!' : 'THROUGH THE CROWD!'); comboHit('CLEAN'); impulse(G.sway, e.side * 0.16); }
+      break;
+    case 'chant':
+      beginChant();
+      break;
+    case 'scooter':
+      if (e.side * x > 0.35) { G.stats.scooters++; G.stats.cleans++; addCheer(5, 'DODGED THE SCOOTER!'); comboHit('CLEAN'); audio.cheer(false); }
+      else if (e.side * x > -0.25) { G.stats.scrapes++; comboBreak(); addCheer(-5, 'TOO CLOSE TO THE SCOOTER!'); impulse(G.sway, e.side * 0.42); G.shake = Math.max(G.shake, 0.25); audio.horn(); }
+      else { addCheer(-6, 'SCOOTER IN THE WAY!'); impulse(G.sway, e.side * 0.55); audio.horn(); stumble(false); }
+      break;
+    case 'photo':
+      if (Math.abs(x) <= 0.48 && Math.abs(G.sway.theta) <= 0.13) {
+        G.stats.photos++; addCheer(7, '📸 PERFECT PHOTO!'); comboHit('PHOTO');
+        screenFlash(0.55); audio.shutter(); audio.cheer(true); petalShower(50);
+      } else if (Math.abs(x) <= 0.85) {
+        G.stats.photos++; addCheer(3, '📸 PHOTO MOMENT!'); screenFlash(0.35); audio.shutter();
+      } else banner('MISSED THE PHOTO!', 'Centre up next time', 1.5);
       break;
     case 'spin': case 'finale':
       beginSpin(e);
@@ -1041,12 +1111,15 @@ function update(dt) {
   G.jolt = Math.max(0, G.jolt - dt * 2.6);
 
   const u = playing ? inputU() : 0;
+  const spinEdge = inputSpin() && !G.prevSpin;
+  G.prevSpin = inputSpin();
+  G.chantHop = Math.max(0, G.chantHop - dt * 2.2);
   const duck = playing && inputDuck();
   G.duckAmount = clamp(G.duckAmount + (duck ? dt * 3.2 : -dt * 2.6), 0, 1);
 
   if (G.mode === 'carry') {
     // auto-forward pace, easing near obstacles
-    let target = 3.55 + 0.85 * Math.sin(G.distance * 0.008 + 1.2);
+    let target = 3.55 + 0.85 * Math.sin(G.distance * 0.008 + 1.2) + (G.layout ? G.distance / G.layout.street.length * 0.85 : 0);
     for (const e of G.events) {
       if (e.done) continue;
       const ahead = e.at - G.distance;
@@ -1087,6 +1160,13 @@ function update(dt) {
         crossEvent(e);
         if (G.mode !== 'carry') break;
       }
+    }
+    // chant beat timing: needle sweeps 0->100% over 2.3 s, gold at centre
+    if (G.chant) {
+      G.chant.t += dt;
+      $('chant-needle').style.left = `${clamp(G.chant.t / 2.3 * 100, 0, 100)}%`;
+      if (spinEdge) judgeChant();
+      else if (G.chant && G.chant.t > 2.3) { banner('THE CHANT FADES…', 'Tap SPIN on the gold', 1.4); $('chant').classList.add('hidden'); $('btn-spin').classList.remove('ready'); G.chant = null; }
     }
     G.cheer = clamp(G.cheer - dt * 0.20, 0, 100);
   } else if (G.mode === 'spin' && G.spin) {
@@ -1139,7 +1219,7 @@ function update(dt) {
   if (G.mode === 'spin' || G.spin) spinGroup.rotation.y = spinAngle;
   else if (G.mode === 'carry') spinGroup.rotation.y *= (1 - dt * 6);
 
-  const bob = Math.sin(G.walkPhase * 2) * 0.055 * walking - G.jolt * 0.16;
+  const bob = Math.sin(G.walkPhase * 2) * 0.055 * walking - G.jolt * 0.16 + Math.sin(G.chantHop * Math.PI) * 0.22;
   platformGroup.position.y = lerp(2.08, 1.42, G.duckAmount) + bob;
   platformGroup.rotation.z = -G.sway.theta * 0.22 + u * -0.03;
   platformGroup.rotation.x = Math.sin(G.walkPhase) * 0.012 * walking + G.jolt * 0.05;
@@ -1170,6 +1250,17 @@ function update(dt) {
     });
   }
 
+  // scooters cross as the parade approaches: start edge at 16 m out,
+  // far edge as the platform reaches the crossing line
+  for (const sc of scooters) {
+    const ahead = sc.at - G.distance;
+    const t = clamp(1 - ahead / 16, 0, 1);
+    const ease = t * t * (3 - 2 * t);
+    sc.group.position.x = sc.side * (8.5 - ease * 17);
+    sc.group.position.y = Math.abs(Math.sin(G.time * 22 + sc.at)) * 0.03 * (t > 0 && t < 1 ? 1 : 0);
+    sc.group.visible = ahead < 70 && ahead > -25;
+    if (!sc.honked && ahead < 17 && ahead > 0 && G.mode === 'carry') { sc.honked = true; audio.horn(); }
+  }
   // distance culling for street dressing (fog hides beyond ~150 m)
   G.cullTimer = (G.cullTimer || 0) - dt;
   if (G.cullTimer <= 0) {
@@ -1273,6 +1364,12 @@ function updateHUD() {
     fill.id = 'cheer-fill';
     $('cheer-num').textContent = cheer;
   }
+  const score = currentScore();
+  if (hudCache.score !== score) {
+    hudCache.score = score;
+    $('score-num').textContent = score;
+    $('best-num').textContent = G.best ? `BEST ${Math.max(G.best, score)}` : '';
+  }
   const needlePct = 50 + clamp(G.sway.theta / (PHYS.stumbleAngle * 1.18), -1, 1) * 50;
   $('sway-needle').style.left = `${needlePct}%`;
   if (G.layout) {
@@ -1374,6 +1471,7 @@ resize();
     markers.appendChild(dot);
   }
   G.propSummary = await applyPropManifest();
+  if (G.best) $('title-best').textContent = `★ Best parade so far: ${G.best} points — beat it!`;
   console.info('[ogoh-ogoh] layout:', source, '| props:', G.propSummary);
   if (params.get('autostart') === '1') startRun();
 })();
@@ -1389,7 +1487,8 @@ window.__OGOH__ = {
       stats: { ...G.stats }, layoutSource: G.layoutSource, props: G.propSummary,
       keys: [...input.keys], u: +inputU().toFixed(2),
       drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
-      combo: G.combo, bestCombo: G.bestCombo,
+      combo: G.combo, bestCombo: G.bestCombo, score: currentScore(), best: G.best,
+      chant: G.chant ? { t: +G.chant.t.toFixed(2), target: G.chant.target } : null,
       crowdSurge: +G.crowdSurge.toFixed(2), crowdGasp: +G.crowdGasp.toFixed(2),
       crowdAmp: +(0.04 + G.cheer / 100 * 0.16).toFixed(3),
       crowdTotal: crowdData.length, crowdArms: crowdArms ? crowdArms.count : 0,
